@@ -523,7 +523,7 @@ html.yhx-file-reply-btn a.reply-file-link:hover,html.yhx-file-reply-btn a.reply-
 .yhx-qr-bodyinput{resize:vertical;min-height:64px;font-family:inherit}
 .yhx-rich-wrap{position:relative}
 /* 站点自带的富文本层由本插件的渲染层替代显示，避免两层编辑器和两行占位提示 */
-.ubb-box .ubb-wys{display:none!important}
+.ubb-box:has(.yhx-rich) .ubb-wys{display:none!important}   /* 只有本插件渲染层在场时才隐藏站点层，功能关闭时站点编辑器照常用 */
 .yhx-rich{display:block;width:100%;min-height:110px;padding:5px 6px;box-sizing:border-box;font-family:inherit;font-size:15px;line-height:1.7;color:#333;outline:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;cursor:text;overflow-y:auto;letter-spacing:0}
 .yhx-rich:focus{outline:0}
 .yhx-rich.is-empty::before{content:attr(data-placeholder);position:absolute;left:6px;top:5px;color:#9aa0a6;pointer-events:none;white-space:pre-wrap}
