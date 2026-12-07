@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火 · Next
 // @namespace    https://yaohuo.me/
-// @version      3.1.0
+// @version      3.1.2
 // @description  妖火论坛可扩展增强脚本：帖子悬浮预览、用户名片、一键收藏表情、自动吃肉、首页搜索类型选择、跳过外站跳转提示、关键词屏蔽、回复复读机、打赏自定义金额、自定义表情、UBB实时渲染、自动吃肉、跳过外链提示、关键词屏蔽帖子等。
 // @author       yaohuo@39874
 // @match        *://yaohuo.me/*
@@ -21,7 +21,7 @@
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '3.1.0';
+  const VERSION = '3.1.2';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
@@ -522,6 +522,8 @@ html.yhx-file-reply-btn a.reply-file-link:hover,html.yhx-file-reply-btn a.reply-
 .yhx-qr-row.is-dragging{opacity:.65;box-shadow:0 6px 18px rgba(17,24,39,.14);background:var(--yhx-bg-2);position:relative;z-index:2}
 .yhx-qr-bodyinput{resize:vertical;min-height:64px;font-family:inherit}
 .yhx-rich-wrap{position:relative}
+/* 站点自带的富文本层由本插件的渲染层替代显示，避免两层编辑器和两行占位提示 */
+.ubb-box .ubb-wys{display:none!important}
 .yhx-rich{display:block;width:100%;min-height:110px;padding:5px 6px;box-sizing:border-box;font-family:inherit;font-size:15px;line-height:1.7;color:#333;outline:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;cursor:text;overflow-y:auto;letter-spacing:0}
 .yhx-rich:focus{outline:0}
 .yhx-rich.is-empty::before{content:attr(data-placeholder);position:absolute;left:6px;top:5px;color:#9aa0a6;pointer-events:none;white-space:pre-wrap}
@@ -3041,8 +3043,12 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
         a.setAttribute('rel', 'noopener noreferrer');
       });
       clone.querySelectorAll('img').forEach((img) => {
-        img.removeAttribute('width');
-        img.removeAttribute('height');
+        const w = parseInt(img.getAttribute('width') || '', 10);
+        const h = parseInt(img.getAttribute('height') || '', 10);
+        if (!(w > 40 && h > 40)) {
+          img.removeAttribute('width');
+          img.removeAttribute('height');
+        }
         img.setAttribute('loading', 'lazy');
         img.setAttribute('referrerpolicy', 'no-referrer');
       });
@@ -3067,9 +3073,9 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
         panel.addEventListener('load', () => {
           if (panel.classList.contains('show')) self.reposition();
         }, true);
-        const grow = () => {
+        const grow = debounce(() => {
           if (panel.classList.contains('show')) self.reposition();
-        };
+        }, 120);
         panel.addEventListener('loadedmetadata', grow, true);
         panel.addEventListener('canplay', grow, true);
         if (self._ro) self._ro.disconnect();
@@ -3108,6 +3114,8 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
     position(link) {
       const p = this._panel;
       if (!p || !link || !document.contains(link)) return;
+      const body = p._body;
+      const keepTop = body ? body.scrollTop : 0;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const gap = this.GAP;
@@ -3151,6 +3159,10 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       p.dataset.side = down ? 'below' : 'above';
       p.dataset.flipped = flipped;
       p.style.visibility = '';
+      if (body && keepTop) {
+        body.scrollTop = keepTop;
+        if (body.scrollTop !== keepTop) body.scrollTop = keepTop;
+      }
     },
     reposition() {
       requestAnimationFrame(() => this.position(this._link));
@@ -3196,6 +3208,7 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
         const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
         const url = a ? self.userUrl(a.getAttribute('href')) : '';
         if (!url) { self.close(); return; }
+        if (self.isNavLink(a)) { self.close(); return; }
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { self.close(); return; }
         e.preventDefault();
         e.stopPropagation();
@@ -3233,6 +3246,14 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       if (this._panel) { this._panel.remove(); this._panel = null; }
       this._link = null;
       this._url = '';
+    },
+    isNavLink(a) {
+      const txt = (a.textContent || '').trim();
+      if (/^(返回|回到|空间|首页|主页|后退|上一页|下一页|回帖列表)$/.test(txt)) return true;
+      try {
+        if (a.closest('.modern-bar, .modern-bar-back, .top2, .row-top, .nav, .navbar, .menu, .breadcrumb, .btn, button, [class*=back], [class*=return], [class*=breadcrumb]')) return true;
+      } catch (_) {}
+      return false;
     },
     userUrl(href) {
       if (!href) return '';
@@ -4985,7 +5006,7 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       const path = location.pathname;
       if (/book_re\.aspx/i.test(path)) return !!document.querySelector('#KL_loadmore');
       if (/\/bbs-\d+\.html/i.test(path)) {
-        return !!(document.querySelector('.forum-post') && document.querySelector('.recontent[data-new-reply-after]'));
+        return !!(document.querySelector('.recontent[data-new-reply-after]') || document.querySelector('.reline'));
       }
       return false;
     },
@@ -4999,7 +5020,8 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
     },
     loadTopicReplies() {
       if (this._exhausted || autoLoadCore._busy || !autoLoadCore.nearBottom()) return;
-      const container = document.querySelector('.recontent[data-new-reply-after]');
+      const container = document.querySelector('.recontent[data-new-reply-after]')
+        || (document.querySelector('.reline') ? document.querySelector('.reline').parentElement : null);
       if (!container) return;
       const allRe = $$('a').find((a) => /全部回帖/.test(a.textContent || '') && /book_re\.aspx/.test(a.getAttribute('href') || ''));
       if (!allRe) { this._exhausted = true; return; }
@@ -5021,8 +5043,12 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
           .then((r) => r.text())
           .then((t) => {
             const d = new DOMParser().parseFromString(t, 'text/html');
-            const have = new Set([...container.querySelectorAll('.forum-post')].map((p) => p.getAttribute('data-reply-id')));
-            const pagePosts = [...d.querySelectorAll('.forum-post')];
+            const floorSel = '.forum-post, .reline';
+            const idOf = (el) => el.getAttribute('data-reply-id')
+              || (el.id ? el.id.replace(/^floor-/, '') : '')
+              || '';
+            const have = new Set([...container.querySelectorAll(floorSel)].map(idOf));
+            const pagePosts = [...d.querySelectorAll(floorSel)];
             pages++;
             if (!pagePosts.length) {
               self._exhausted = true;
@@ -5030,14 +5056,15 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
               return;
             }
             const fresh = pagePosts.filter((p) => {
-              const id = p.getAttribute('data-reply-id');
+              const id = idOf(p);
               return id && !have.has(id);
             });
             if (fresh.length) {
-              let anchor = [...container.querySelectorAll('.forum-post')].pop();
+              let anchor = [...container.querySelectorAll(floorSel)].pop();
               fresh.forEach((p) => {
                 const node = document.importNode(p, true);
-                anchor.parentNode.insertBefore(node, anchor.nextSibling);
+                if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(node, anchor.nextSibling);
+                else container.appendChild(node);
                 anchor = node;
               });
               accumulated += fresh.length;
@@ -5274,8 +5301,9 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
           title: '自定义 UBB', 'aria-label': '自定义 UBB', html: ICON.plus,
           onclick: (e) => { e.preventDefault(); e.stopPropagation(); this.openConfig(bar); },
         });
-        const sep = bar.querySelector('.ubb-sep');
-        if (sep) sep.parentNode.insertBefore(add, sep);
+        const seps = $$('.ubb-sep', bar);
+        const lastSep = seps.length ? seps[seps.length - 1] : null;
+        if (lastSep) lastSep.parentNode.insertBefore(add, lastSep);
         else bar.appendChild(add);
         bar.__yhxUbb = { add: add, btns: {} };
       }
