@@ -4902,21 +4902,24 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
     nearBottom() {
       return window.innerHeight + window.scrollY >= document.body.scrollHeight - 600;
     },
-    klTick(retry) {
-      const btn = document.querySelector('#KL_loadmore');
-      const tip = document.querySelector('#KL_show_tip');
-      if (!btn || !tip) return false;
-      const text = tip.textContent.trim();
-      const m = text.match(/\((\d+)\/(\d+)\)/);
+    klTick(retry, btnEl) {
+      const btn = btnEl || document.querySelector('#KL_loadmore');
+      if (!btn) return false;
+      const tip = btnEl ? null : document.querySelector('#KL_show_tip');
+      const text = tip ? tip.textContent.trim() : btn.textContent.trim();
+      const m = text ? text.match(/\((\d+)\/(\d+)\)/) : null;
       if (m && +m[1] >= +m[2]) return false;
       if (!this.nearBottom()) return false;
       if (this._busy) return false;
       if (this._stuck >= 3) return false;
       this._busy = true;
+      const beforeH = document.body.scrollHeight;
       btn.click();
       setTimeout(() => {
-        const now = tip.textContent.trim();
-        this._stuck = (now === text) ? (this._stuck + 1) : 0;
+        const nowTip = tip ? tip.textContent.trim() : '';
+        const grew = document.body.scrollHeight > beforeH;
+        if (tip) this._stuck = (nowTip === text && !grew) ? (this._stuck + 1) : 0;
+        else this._stuck = grew ? 0 : (this._stuck + 1);
         this._busy = false;
         if (this._stuck < 3 && this.nearBottom() && typeof retry === 'function') retry();
       }, 1200);
@@ -4992,6 +4995,29 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
     },
   };
   const autoLoadReplies = {
+    findAllReHref() {
+      const cands = $$('a[href]').filter((a) => /book_re\.aspx/i.test(a.getAttribute('href') || ''));
+      if (!cands.length) return '';
+      const pick = (re) => {
+        const hit = cands.find((a) => re.test((a.textContent || '').trim()));
+        return hit ? hit.getAttribute('href') : '';
+      };
+      let h = pick(/^(全部回帖|全部回复|查看全部|所有回复|更多回复|全部)$/);
+      if (h) return h;
+      const cls = cands.find((a) => {
+        const h = a.getAttribute('href') || '';
+        return /action=class/i.test(h) && !/mainuserid=/i.test(h);
+      });
+      if (cls) return cls.getAttribute('href');
+      const ids = cands.map((a) => a.getAttribute('href') || '').find((h) => /[?&]classid=\d+/i.test(h) && /[?&]id=\d+/i.test(h));
+      if (ids) {
+        const cid = (ids.match(/[?&]classid=(\d+)/i) || [])[1];
+        const tid = (ids.match(/[?&]id=(\d+)/i) || [])[1];
+        if (cid && tid) return '/bbs/book_re.aspx?action=class&siteid=1000&classid=' + cid + '&id=' + tid;
+      }
+      const any = cands[0];
+      return any ? (any.getAttribute('href') || '').replace(/([?&])(page|lpage|tofloor|vpage|reply)=\d+&?/gi, '$1').replace(/[?&]+$/, '') : '';
+    },
     id: 'autoLoadReplies',
     name: '自动加载更多回复',
     group: '浏览增强',
@@ -5008,26 +5034,39 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       const path = location.pathname;
       if (/book_re\.aspx/i.test(path)) return !!document.querySelector('#KL_loadmore');
       if (/\/bbs-\d+\.html/i.test(path)) {
-        return !!(document.querySelector('.recontent[data-new-reply-after]') || document.querySelector('.reline'));
+        if (document.querySelector('.recontent[data-new-reply-after]') || document.querySelector('.list-reply') || document.querySelector('.reline')) return true;
+        return !!this.findMoreLink();
       }
       return false;
     },
     tick() {
       if (!this.active()) return;
+      const moreLink = this.findMoreLink();
+      if (moreLink) {
+        if (autoLoadCore.klTick(() => this.tick(), moreLink)) this._loaded++;
+        return;
+      }
       if (document.querySelector('#KL_loadmore')) {
         if (autoLoadCore.klTick(() => this.tick())) this._loaded++;
         return;
       }
       this.loadTopicReplies();
     },
+    findMoreLink() {
+      const cands = $$('a, button, div.more').filter((el) => /^加载更多\s*\(\s*\d+\s*\/\s*\d+\s*\)/.test((el.textContent || '').trim()));
+      if (!cands.length) return null;
+      return cands.find((el) => el.tagName === 'A' || el.tagName === 'BUTTON') || cands[0];
+    },
     loadTopicReplies() {
       if (this._exhausted || autoLoadCore._busy || !autoLoadCore.nearBottom()) return;
+      const floorEl = document.querySelector('.list-reply') || document.querySelector('.reline');
       const container = document.querySelector('.recontent[data-new-reply-after]')
-        || (document.querySelector('.reline') ? document.querySelector('.reline').parentElement : null);
+        || document.querySelector('.recontent')
+        || (floorEl ? floorEl.parentElement : null);
       if (!container) return;
-      const allRe = $$('a').find((a) => /全部回帖/.test(a.textContent || '') && /book_re\.aspx/.test(a.getAttribute('href') || ''));
-      if (!allRe) { this._exhausted = true; return; }
-      const base = new URL(allRe.getAttribute('href'), location.origin);
+      const href = this.findAllReHref();
+      if (!href) { this._exhausted = true; this._noEntry = true; return; }
+      const base = new URL(href, location.origin);
       if (!this._rePage) this._rePage = 1;
       const self = this;
       const target = 30;
@@ -5045,7 +5084,7 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
           .then((r) => r.text())
           .then((t) => {
             const d = new DOMParser().parseFromString(t, 'text/html');
-            const floorSel = '.forum-post, .reline';
+            const floorSel = '.forum-post, .reline, .list-reply';
             const idOf = (el) => el.getAttribute('data-reply-id')
               || (el.id ? el.id.replace(/^floor-/, '') : '')
               || '';
@@ -5070,15 +5109,10 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
                 anchor = node;
               });
               accumulated += fresh.length;
-              self._emptyStreak = 0;
-            } else {
-              self._emptyStreak = (self._emptyStreak || 0) + 1;
             }
             self._rePage++;
-            const more = self._emptyStreak < 3 && pages < 5 && accumulated < target;
+            const more = pages < 6 && accumulated < target;
             if (more) { step(); return; }
-            if ((self._emptyStreak || 0) >= 3) self._exhausted = true;
-            if (!pagePosts.length || (!fresh.length && pages >= 5)) self._exhausted = self._exhausted || (pages >= 5 && !fresh.length);
             finish();
           })
           .catch(() => finish());
@@ -5100,6 +5134,7 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       autoLoadCore.reset();
     },
     status() {
+      if (this._noEntry) return '页面上没找到回帖列表入口，先在帖子里点一次「全部回帖」';
       return this._loaded ? '已自动加载 ' + this._loaded + ' 页' : '滚动到底自动加载';
     },
   };
