@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火 · Next
 // @namespace    https://yaohuo.me/
-// @version      3.1.2
+// @version      3.1.3
 // @description  妖火论坛可扩展增强脚本：帖子悬浮预览、用户名片、一键收藏表情、自动吃肉、首页搜索类型选择、跳过外站跳转提示、关键词屏蔽、回复复读机、打赏自定义金额、自定义表情、UBB实时渲染、自动吃肉、跳过外链提示、关键词屏蔽帖子等。
 // @author       yaohuo@39874
 // @match        *://yaohuo.me/*
@@ -23,7 +23,7 @@
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '3.1.2';
+  const VERSION = '3.1.3';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
@@ -5871,7 +5871,12 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       if (btn) this.submit(form, btn);
       else if (form.requestSubmit) form.requestSubmit();
     },
+    _sending: false,
     submit(form, btn) {
+      if (this._sending) return;
+      this._sending = true;
+      const ta = form.querySelector('textarea');
+      const before = ta ? ta.value : '';
       let fired = false;
       const origOpen = XMLHttpRequest.prototype.open;
       const origFetch = window.fetch;
@@ -5882,9 +5887,8 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       try { btn.click(); } catch (_) {}
       setTimeout(() => {
         try { XMLHttpRequest.prototype.open = origOpen; window.fetch = origFetch; } catch (_) {}
-        if (fired) return;
-        try { form.submit(); } catch (_) {}
-      }, 350);
+        this._sending = false;
+      }, 400);
     },
     edit() {
       const self = this;
